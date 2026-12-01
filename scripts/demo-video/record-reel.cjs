@@ -13,7 +13,9 @@
  *   node scripts/demo-video/record-reel.cjs        # → demo-video/mentoraize-reel.mp4
  *
  * Env: APP_URL, API_URL, DISPLAY_HOST, OUT, FPS (default 60),
- *      CLICK_SOUND (opt-in; reel is silent without it — plays on button taps only), CLICK_VOLUME (default 0.8)
+ *      CLICK_SOUND (desktop button clicks), TAP_SOUND (phone button taps; falls back to CLICK_SOUND),
+ *      CLICK_VOLUME (default 0.8), TAP_VOLUME (default 0.7). Opt-in: the reel is silent without them.
+ *      Only buttons/links/switches make a sound — focusing a text field is silent.
  */
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -28,6 +30,8 @@ const OUT = path.resolve(process.env.OUT || path.join(ROOT, "demo-video/mentorai
 const FPS = Number(process.env.FPS || 60);
 const CLICK_SOUND = process.env.CLICK_SOUND || "";
 const CLICK_VOLUME = Number(process.env.CLICK_VOLUME || 0.8);
+const TAP_SOUND = process.env.TAP_SOUND || CLICK_SOUND;
+const TAP_VOLUME = Number(process.env.TAP_VOLUME || 0.7);
 const FRAMES = fs.mkdtempSync(path.join(os.tmpdir(), "mentoraize-reel-"));
 const SHARE_PATH = "/chat/nova-7f3a9c";
 const MAIN_X = 528; // centre of the desk's main column (sidebar 256px, content 280..776 at 800px width)
@@ -80,7 +84,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
     const target = await moveTo(locator, opts);
     await sleep(rand(70, 120));
     await demo("press", true);
-    if (target.kind === "pointer") clicks.push(Date.now() / 1000);
+    if (target.kind === "pointer") clicks.push({ t: Date.now() / 1000, sound: active === "phone" ? "tap" : "click" });
     await page.mouse.down();
     await sleep(rand(50, 80));
     await page.mouse.up();
@@ -267,16 +271,33 @@ const rand = (a, b) => a + Math.random() * (b - a);
   const origin = Math.abs(frames[0].t - castStart) < 5 ? frames[0].t : castStart;
   const videoDur = (frames[frames.length - 1].t - frames[0].t + 0.5).toFixed(3);
   const args = ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list];
-  if (CLICK_SOUND && fs.existsSync(CLICK_SOUND) && clicks.length) {
-    const times = clicks.map((c) => (frames.find((f) => f.t >= c) || { t: c }).t - origin).filter((t) => t >= 0);
-    const n = times.length, track = path.join(FRAMES, "clicks.wav");
-    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", CLICK_SOUND, "-filter_complex",
-      `[0:a]silenceremove=start_periods=1:start_threshold=-45dB,volume=${CLICK_VOLUME},aformat=sample_rates=48000:channel_layouts=stereo,` +
-      `asplit=${n}${times.map((_, i) => `[c${i}]`).join("")};` +
-      times.map((t, i) => `[c${i}]adelay=delays=${Math.round(t * 1000)}:all=1[d${i}]`).join(";") + ";" +
-      `${times.map((_, i) => `[d${i}]`).join("")}amix=inputs=${n}:duration=longest:normalize=0,apad=whole_dur=${videoDur}[a]`,
+  // Sound track: each event snaps to the first frame at/after it (where the press is painted), and uses the
+  // sample for where it happened — mouse click on the desktop, tap on the phone. Rendered to its own WAV,
+  // then muxed (ffmpeg 6.1 truncates audio chains that share a -filter_complex with the video).
+  const sounds = { click: { file: CLICK_SOUND, vol: CLICK_VOLUME }, tap: { file: TAP_SOUND, vol: TAP_VOLUME } };
+  const events = clicks
+    .map((c) => ({ ...c, at: (frames.find((f) => f.t >= c.t) || { t: c.t }).t - origin }))
+    .filter((e) => e.at >= 0 && sounds[e.sound].file && fs.existsSync(sounds[e.sound].file));
+  if (events.length) {
+    const inputs = [], chains = [], mixIn = [];
+    for (const [name, { file, vol }] of Object.entries(sounds)) {
+      const evs = events.filter((e) => e.sound === name);
+      if (!evs.length) continue;
+      const idx = inputs.push(file) - 1;
+      chains.push(`[${idx}:a]silenceremove=start_periods=1:start_threshold=-45dB,volume=${vol},` +
+        `aformat=sample_rates=48000:channel_layouts=stereo,asplit=${evs.length}${evs.map((_, i) => `[${name}${i}]`).join("")}`);
+      evs.forEach((e, i) => {
+        chains.push(`[${name}${i}]adelay=delays=${Math.round(e.at * 1000)}:all=1[${name}d${i}]`);
+        mixIn.push(`[${name}d${i}]`);
+      });
+    }
+    const track = path.join(FRAMES, "sfx.wav");
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...inputs.flatMap((f) => ["-i", f]), "-filter_complex",
+      `${chains.join(";")};${mixIn.join("")}amix=inputs=${mixIn.length}:duration=longest:normalize=0,apad=whole_dur=${videoDur}[a]`,
       "-map", "[a]", "-t", videoDur, track], { stdio: "inherit" });
     args.push("-i", track, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-t", videoDur);
+    const count = (n) => events.filter((e) => e.sound === n).length;
+    console.log(`  audio: ${count("click")} clicks (${path.basename(CLICK_SOUND)}), ${count("tap")} taps (${path.basename(TAP_SOUND)})`);
   }
   args.push("-vf", `fps=${FPS},format=yuv420p`, "-c:v", "libx264", "-preset", "slow", "-crf", "17",
             "-profile:v", "high", "-level", "4.2", "-movflags", "+faststart", OUT);
