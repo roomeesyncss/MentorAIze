@@ -16,7 +16,9 @@
  *   node scripts/demo-video/record.cjs              # → demo-video/mentoraize-demo.mp4
  *
  * Env: APP_URL (default http://localhost:3000), API_URL (default http://localhost:8787),
- *      DISPLAY_HOST (host shown in the fake URL bar), OUT (output mp4 path), FPS (default 60)
+ *      DISPLAY_HOST (host shown in the fake URL bar), OUT (output mp4 path), FPS (default 60),
+ *      CLICK_SOUND (audio played on every mouse click; default demo-video/click.mp3 if present, else silent),
+ *      CLICK_VOLUME (default 0.8)
  */
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -29,6 +31,8 @@ const API = process.env.API_URL || "http://localhost:8787";
 const ROOT = path.resolve(__dirname, "../..");
 const OUT = path.resolve(process.env.OUT || path.join(ROOT, "demo-video/mentoraize-demo.mp4"));
 const FPS = Number(process.env.FPS || 60);
+const CLICK_SOUND = process.env.CLICK_SOUND || path.join(ROOT, "demo-video/click.mp3");
+const CLICK_VOLUME = Number(process.env.CLICK_VOLUME || 0.8);
 const FRAMES = fs.mkdtempSync(path.join(os.tmpdir(), "mentoraize-frames-"));
 const SHARE_PATH = "/chat/nova-7f3a9c";
 
@@ -82,6 +86,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
     await moveTo(locator, opts);
     await sleep(rand(90, 160));
     await demo("press", true);
+    clicks.push(Date.now() / 1000);                                        // wall clock, same base as screencast
     await page.mouse.down();
     await sleep(rand(60, 90));
     await page.mouse.up();
@@ -109,6 +114,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
   // ───────────────────────────── screencast ─────────────────────────────
   const cdp = await context.newCDPSession(page);
   const frames = [];
+  const clicks = [];
   const writes = [];
   cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
     cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
@@ -124,6 +130,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
   await demo("placeCursor", 700, 560);
 
   await cdp.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
+  const castStart = Date.now() / 1000;
   const t0 = Date.now();
   const mark = (label) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(5)}s  ${label}`);
 
@@ -304,17 +311,52 @@ const rand = (a, b) => a + Math.random() * (b - a);
   fs.writeFileSync(list, lines.join("\n"));
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
 
-  execFileSync("ffmpeg", [
-    "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list,
-    "-vf", `fps=${FPS},format=yuv420p`,
-    "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-level", "4.2",
-    "-movflags", "+faststart", OUT,
-  ], { stdio: "inherit" });
+  // Screencast timestamps are wall-clock seconds; video t=0 is the first frame. Guard against a
+  // different clock base (would show as a huge skew) by falling back to the screencast start time.
+  const skew = frames[0].t - castStart;
+  const origin = Math.abs(skew) < 5 ? frames[0].t : castStart;
+  // Snap each click to the first captured frame at/after it: that's the frame where the ripple is first
+  // painted (DOM update → next compositor frame), so the sound lands on the visual, not ~1–2 frames early.
+  const clickTimes = clicks
+    .map((c) => (frames.find((f) => f.t >= c) || { t: c }).t - origin)
+    .filter((t) => t >= 0);
+  const videoDur = (frames[frames.length - 1].t - frames[0].t + 0.5).toFixed(3); // matches concat list (last frame 0.5s)
+
+  const withAudio = clickTimes.length > 0 && fs.existsSync(CLICK_SOUND);
+  const args = ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list];
+  if (withAudio) {
+    // Pass 1 — click track as its own WAV: one copy of the sample per mouse-down. Leading silence is
+    // trimmed so the transient lands on the ripple frame; copies are delayed to their timestamps, summed
+    // without normalisation, then padded to exactly the video length.
+    // (Kept out of the video's -filter_complex: ffmpeg 6.1 truncates this audio chain to ~20ms there.)
+    const n = clickTimes.length;
+    const taps = clickTimes.map((_, i) => `[c${i}]`).join("");
+    const delays = clickTimes.map((t, i) => `[c${i}]adelay=delays=${Math.round(t * 1000)}:all=1[d${i}]`).join(";");
+    const mix = clickTimes.map((_, i) => `[d${i}]`).join("");
+    const track = path.join(FRAMES, "clicks.wav");
+    execFileSync("ffmpeg", [
+      "-y", "-loglevel", "error", "-i", CLICK_SOUND, "-filter_complex",
+      `[0:a]silenceremove=start_periods=1:start_threshold=-45dB,volume=${CLICK_VOLUME},` +
+        `aformat=sample_rates=48000:channel_layouts=stereo,asplit=${n}${taps};${delays};` +
+        `${mix}amix=inputs=${n}:duration=longest:normalize=0,apad=whole_dur=${videoDur}[a]`,
+      "-map", "[a]", "-t", videoDur, track,
+    ], { stdio: "inherit" });
+    // Pass 2 — mux it as a plain input next to the frames.
+    args.push("-i", track, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k", "-t", videoDur);
+  }
+  args.push("-vf", `fps=${FPS},format=yuv420p`,
+            "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-profile:v", "high", "-level", "4.2",
+            "-movflags", "+faststart", OUT);
+  execFileSync("ffmpeg", args, { stdio: "inherit" });
+  console.log(withAudio
+    ? `  audio: ${clickTimes.length} clicks from ${path.basename(CLICK_SOUND)} (clock skew ${(skew * 1000).toFixed(0)}ms)`
+    : "  audio: none");
 
   const span = frames[frames.length - 1].t - frames[0].t;
   console.log(`\n✔ ${OUT}\n  ${span.toFixed(1)}s, ${frames.length} source frames (${(frames.length / span).toFixed(1)} fps avg)`);
-  fs.rmSync(FRAMES, { recursive: true, force: true });
-})().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+})()
+  .catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  })
+  .finally(() => fs.rmSync(FRAMES, { recursive: true, force: true }));
