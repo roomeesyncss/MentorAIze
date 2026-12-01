@@ -144,11 +144,14 @@ export default function AnalyticsPage() {
               ) : (
                 <div className="flex gap-2 items-end h-32">
                   {usage.map((day: any, i: number) => (
-                    <div key={day.date ?? i} className="flex-1 flex flex-col items-center gap-1">
-                      <div
-                        className="w-full bg-blue-500 rounded-t-sm min-h-[4px] transition-all"
-                        style={{ height: `${((day.conversations || 0) / maxConversations) * 100}%` }}
-                      />
+                    <div key={day.date ?? i} className="flex-1 h-full flex flex-col items-center gap-1">
+                      {/* bar track: flex-1 gives a definite height so the % height below resolves */}
+                      <div className="flex-1 w-full flex items-end">
+                        <div
+                          className="w-full bg-blue-500 rounded-t-sm min-h-[4px] transition-all"
+                          style={{ height: `${((day.conversations || 0) / maxConversations) * 100}%` }}
+                        />
+                      </div>
                       <span className="text-xs text-muted-foreground">
                         {day.date ? new Date(day.date).toLocaleDateString("en", { weekday: "short" }) : ""}
                       </span>

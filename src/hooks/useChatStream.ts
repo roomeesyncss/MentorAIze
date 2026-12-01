@@ -10,21 +10,22 @@ export function useChatStream(endpoint: string) {
 
   const sendMessage = useCallback(
     async (message: string, endUserIdentifier?: string) => {
-      // Add user message immediately
+      // Allocate both ids up front. State updaters run lazily during render, so calling
+      // Date.now() inside one could yield the same value as assistantMsgId below — every
+      // streamed token would then overwrite the user's own bubble too (and duplicate React keys).
+      const userMsgId = Date.now();
+      const assistantMsgId = userMsgId + 1;
+      const sentAt = new Date().toISOString();
+
+      // Add user message immediately, plus an empty assistant message we fill via streaming
       setMessages((prev) => [
         ...prev,
-        { id: Date.now(), role: "user", content: message, response_time_ms: 0, timestamp: new Date().toISOString() },
+        { id: userMsgId, role: "user", content: message, response_time_ms: 0, timestamp: sentAt },
+        { id: assistantMsgId, role: "assistant", content: "", response_time_ms: 0, timestamp: sentAt },
       ]);
 
       setIsStreaming(true);
       streamingContentRef.current = "";
-
-      // Add empty assistant message that we'll fill via streaming
-      const assistantMsgId = Date.now() + 1;
-      setMessages((prev) => [
-        ...prev,
-        { id: assistantMsgId, role: "assistant", content: "", response_time_ms: 0, timestamp: new Date().toISOString() },
-      ]);
 
       try {
         const token = localStorage.getItem("access_token");
@@ -43,6 +44,9 @@ export function useChatStream(endpoint: string) {
 
         const reader = response.body?.getReader();
         const decoder = new TextDecoder();
+        // Network chunks don't align with SSE lines: carry the trailing partial line over
+        // to the next read, and decode in stream mode so split multi-byte chars survive.
+        let buffered = "";
 
         if (!reader) throw new Error("No reader available");
 
@@ -50,8 +54,9 @@ export function useChatStream(endpoint: string) {
           const { done, value } = await reader.read();
           if (done) break;
 
-          const text = decoder.decode(value);
-          const lines = text.split("\n");
+          buffered += decoder.decode(value, { stream: true });
+          const lines = buffered.split("\n");
+          buffered = lines.pop() ?? "";
 
           for (const line of lines) {
             if (line.startsWith("data: ")) {

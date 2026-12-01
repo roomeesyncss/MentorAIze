@@ -8,6 +8,9 @@ import { Send, Bot, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { API_BASE_URL } from "@/lib/api";
 
+const LIGHT_INPUT =
+  "bg-white border-gray-200 text-gray-900 placeholder:text-gray-400 focus-visible:ring-blue-500 focus-visible:ring-offset-white";
+
 interface ChatbotInfo {
   name: string;
   is_active: boolean;
@@ -121,7 +124,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
 
   if (isLoadingChatbot) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-900">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
       </div>
     );
@@ -129,7 +132,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
 
   if (notFound) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-900">
         <div className="text-center">
           <Bot className="h-16 w-16 text-gray-400 mx-auto mb-4" />
           <h1 className="text-2xl font-bold mb-2">Chatbot not found</h1>
@@ -140,9 +143,9 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
+    <div className="min-h-screen flex flex-col bg-gray-50 text-gray-900">
       {/* Header */}
-      <div className="bg-white border-b px-4 py-3 flex items-center gap-3 shadow-sm">
+      <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3 shadow-sm">
         <div className="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center">
           <Bot className="h-5 w-5 text-blue-600" />
         </div>
@@ -157,7 +160,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
         <div className="max-w-2xl mx-auto space-y-4">
           {/* Welcome message */}
           <div className="flex justify-start">
-            <div className="max-w-[75%] rounded-2xl px-4 py-2.5 text-sm bg-white shadow-sm border">
+            <div className="max-w-[75%] rounded-2xl px-4 py-2.5 text-sm bg-white shadow-sm border border-gray-200">
               Hi! I&apos;m {chatbot?.name}. How can I help you today?
             </div>
           </div>
@@ -169,7 +172,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
                   "max-w-[75%] rounded-2xl px-4 py-2.5 text-sm",
                   msg.role === "user"
                     ? "bg-blue-600 text-white"
-                    : "bg-white shadow-sm border"
+                    : "bg-white shadow-sm border border-gray-200"
                 )}
               >
                 {msg.content === "" && isStreaming && i === messages.length - 1 ? (
@@ -203,6 +206,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
                 <div className="space-y-1">
                   <Label htmlFor="lead-name">Name</Label>
                   <Input
+                    className={LIGHT_INPUT}
                     id="lead-name"
                     placeholder="Your name"
                     value={leadData.name}
@@ -214,6 +218,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
                 <div className="space-y-1">
                   <Label htmlFor="lead-email">Email</Label>
                   <Input
+                    className={LIGHT_INPUT}
                     id="lead-email"
                     type="email"
                     placeholder="you@example.com"
@@ -226,6 +231,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
                 <div className="space-y-1">
                   <Label htmlFor="lead-phone">Phone</Label>
                   <Input
+                    className={LIGHT_INPUT}
                     id="lead-phone"
                     type="tel"
                     placeholder="+1 555 000 0000"
@@ -238,7 +244,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
                 <Button
                   type="button"
                   variant="ghost"
-                  className="flex-1"
+                  className="flex-1 hover:bg-gray-100 hover:text-gray-900"
                   onClick={() => { setShowLeadForm(false); setLeadSubmitted(true); }}
                 >
                   Skip
@@ -257,7 +263,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
       )}
 
       {/* Input bar */}
-      <div className="bg-white border-t px-4 py-3">
+      <div className="bg-white border-t border-gray-200 px-4 py-3">
         <div className="flex gap-2 max-w-2xl mx-auto">
           <Input
             value={input}
@@ -265,7 +271,7 @@ export default function PublicChatPage({ params }: { params: { shareToken: strin
             onKeyDown={handleKeyDown}
             placeholder="Type a message..."
             disabled={isStreaming}
-            className="flex-1"
+            className={cn("flex-1", LIGHT_INPUT)}
           />
           <Button
             onClick={handleSend}
