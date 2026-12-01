@@ -83,10 +83,11 @@ const rand = (a, b) => a + Math.random() * (b - a);
   }
 
   async function click(locator, opts = {}) {
-    await moveTo(locator, opts);
+    const target = await moveTo(locator, opts);
     await sleep(rand(90, 160));
     await demo("press", true);
-    clicks.push(Date.now() / 1000);                                        // wall clock, same base as screencast
+    // sound only for buttons/links/switches (hand cursor) — not for focusing text fields
+    if ((opts.sound ?? target.kind === "pointer")) clicks.push(Date.now() / 1000); // wall clock = screencast clock
     await page.mouse.down();
     await sleep(rand(60, 90));
     await page.mouse.up();
@@ -294,6 +295,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
   await demo("show", "outro", true);
   await sleep(3500);
 
+  const stageScrolls = await page.evaluate(() => window.__stageScrolls);
   await cdp.send("Page.stopScreencast");
   await Promise.all(writes);
   await browser.close();
@@ -351,6 +353,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
   console.log(withAudio
     ? `  audio: ${clickTimes.length} clicks from ${path.basename(CLICK_SOUND)} (clock skew ${(skew * 1000).toFixed(0)}ms)`
     : "  audio: none");
+  console.log(`  stage scroll events: ${stageScrolls}${stageScrolls ? "  ⚠ stage moved — expect visual jumps" : ""}`);
 
   const span = frames[frames.length - 1].t - frames[0].t;
   console.log(`\n✔ ${OUT}\n  ${span.toFixed(1)}s, ${frames.length} source frames (${(frames.length / span).toFixed(1)} fps avg)`);

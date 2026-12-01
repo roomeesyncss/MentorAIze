@@ -30,7 +30,10 @@
   }
 
   /* ───────── camera + browser window ───────── */
-  #camera { position: absolute; inset: 0; overflow: clip; transform-origin: 0 0; will-change: transform;
+  /* position: fixed everywhere that moves/scales: fixed boxes add no scrollable overflow to the document,
+     so the app's scrollIntoView() (which walks up into this parent frame) has nothing to scroll here.
+     overflow: clip on <html> alone is NOT enough — on the root it computes to hidden, still scrollable. */
+  #camera { position: fixed; inset: 0; overflow: clip; transform-origin: 0 0; will-change: transform;
             transition: transform 1100ms cubic-bezier(.65,0,.35,1); }
   #window {
     position: absolute; top: 34px; left: calc((var(--W) - var(--app-w) * var(--s) * 1px) / 2);
@@ -76,7 +79,7 @@
   #tag { position: absolute; right: 26px; bottom: 22px; font-size: 14px; color: rgba(232,235,245,.45); letter-spacing: .02em; }
 
   /* ───────── cursor ───────── */
-  #cursor { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 50; pointer-events: none;
+  #cursor { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 50; pointer-events: none;
             opacity: 0; transition: opacity .3s; }
   #cursor.on { opacity: 1; }
   #cursor svg { position: absolute; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); transition: transform .12s ease; }
@@ -87,7 +90,7 @@
   #cursor[data-kind="pointer"] .hand { display: block; }
   #cursor[data-kind="text"] .beam { display: block; }
   #cursor.down svg { transform: scale(.86); }
-  .ripple { position: absolute; z-index: 49; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none;
+  .ripple { position: fixed; z-index: 49; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none;
             border: 3px solid rgba(129,140,248,.9); background: rgba(129,140,248,.18); animation: ripple .6s ease-out forwards; }
   @keyframes ripple { from { transform: scale(.25); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
 
@@ -197,7 +200,9 @@
   }
   requestAnimationFrame(tick);
   // belt & braces: undo any scroll that still leaks out of the iframe
-  addEventListener("scroll", () => { if (scrollX || scrollY) scrollTo(0, 0); }, true);
+  // belt & braces + QA metric: the recorder reports this count and it should be 0
+  window.__stageScrolls = 0;
+  addEventListener("scroll", () => { window.__stageScrolls++; if (scrollX || scrollY) scrollTo(0, 0); }, true);
 
   window.demo = {
     navigate(path) { iframe.src = path; },
