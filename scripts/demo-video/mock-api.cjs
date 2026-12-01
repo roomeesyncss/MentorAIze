@@ -19,6 +19,8 @@ const crypto = require("crypto");
 const PORT = Number(process.env.PORT || 8787);
 const SHARE_TOKEN = "nova-7f3a9c";
 const SPLIT_CHUNKS = !!process.env.MOCK_SPLIT_CHUNKS;
+const TTFT_MS = Number(process.env.MOCK_TTFT_MS || 850);   // time to first token
+const TOKEN_MS = Number(process.env.MOCK_TOKEN_MS || 42);  // gap between tokens
 
 const now = () => new Date().toISOString();
 const uuid = () => crypto.randomUUID();
@@ -155,7 +157,7 @@ async function streamAnswer(req, res, message) {
   const started = Date.now();
   const answer = ANSWERS.find((a) => a.match.test(message)).text;
 
-  await sleep(jitter(850, 120)); // retrieval + time-to-first-token
+  await sleep(jitter(TTFT_MS, TTFT_MS * 0.14)); // retrieval + time-to-first-token
   for (const token of tokenize(answer)) {
     if (res.destroyed) return;
     const evt = `data: ${JSON.stringify({ token })}\n\n`;
@@ -166,7 +168,7 @@ async function streamAnswer(req, res, message) {
       await sleep(8);
       res.write(buf.subarray(cut));
     } else res.write(evt);
-    await sleep(jitter(42, 18));
+    await sleep(jitter(TOKEN_MS, TOKEN_MS * 0.4));
   }
   res.write(
     `data: ${JSON.stringify({ done: true, conversation_uuid: uuid(), response_time_ms: Date.now() - started })}\n\n`

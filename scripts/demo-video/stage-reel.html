@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MentorAIze reel stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  /* 1080×1920 (9:16). Everything that matters sits in y≈300–1640: clear of reel UI and of a 4:5 feed crop. */
+  :root {
+    --bg: #09090b; --ink: #f4f4f5; --dim: #a1a1aa; --accent: #818cf8;
+    --band-x: 40px; --band-y: 500px; --band-w: 1000px; --band-h: 1100px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* overflow: clip on root computes to hidden (still scrollable) → every moving layer below is position: fixed */
+  html, body { width: 1080px; height: 1920px; overflow: clip; background: var(--bg); }
+  body { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+
+  /* ───────── caption ───────── */
+  #caption { position: fixed; left: 64px; right: 64px; top: 318px; transition: opacity .28s ease, transform .28s ease; }
+  #caption.out { opacity: 0; transform: translateY(-8px); }
+  #caption .step { font-size: 26px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+  #caption .step span { color: #52525b; }
+  #caption .text { font-size: 60px; font-weight: 700; letter-spacing: -.025em; line-height: 1.05; margin-top: 14px; }
+
+  /* ───────── desktop band ───────── */
+  #band { position: fixed; left: var(--band-x); top: var(--band-y); width: var(--band-w); height: var(--band-h);
+          border-radius: 26px; overflow: clip; background: #0f121a;
+          box-shadow: 0 0 0 1px rgba(255,255,255,.09), 0 30px 70px rgba(0,0,0,.55);
+          transition: opacity .2s ease; }
+  #band.off { opacity: 0; pointer-events: none; }
+  #camera { position: absolute; left: 0; top: 0; width: var(--band-w); height: var(--band-h); transform-origin: 0 0;
+            transition: transform 650ms cubic-bezier(.4,0,.2,1); }
+  #chrome { height: 40px; display: flex; align-items: center; gap: 18px; padding: 0 18px; background: #161922;
+            border-bottom: 1px solid rgba(255,255,255,.06); }
+  .lights { display: flex; gap: 7px; } .lights i { width: 11px; height: 11px; border-radius: 50%; background: #3f3f46; display: block; }
+  #url { flex: 1; margin-right: 60px; height: 26px; border-radius: 7px; background: rgba(0,0,0,.3); display: flex; align-items: center;
+         justify-content: center; font-size: 13px; color: #71717a; }
+  #url b { color: #d4d4d8; font-weight: 500; }
+  #desk { position: absolute; left: 0; top: 40px; width: 800px; height: 848px; border: 0; transform: scale(1.25); transform-origin: 0 0; background: #0f121a; }
+
+  /* ───────── phone ───────── */
+  #phonewrap { position: fixed; left: 252px; top: 486px; width: 576px; height: 1146px;
+               transition: opacity .35s ease, transform .5s cubic-bezier(.2,.8,.2,1); }
+  #phonewrap.off { opacity: 0; transform: translateY(70px); pointer-events: none; }
+  .phone { position: absolute; inset: 0; border-radius: 86px; background: #18181b;
+           box-shadow: inset 0 0 0 2px #3f3f46, inset 0 0 0 9px #0b0b0d, 0 30px 80px rgba(0,0,0,.6); }
+  .screen { position: absolute; left: 18px; top: 18px; width: 540px; height: 1110px; border-radius: 68px; overflow: clip; background: #f9fafb; }
+  .status { position: absolute; left: 0; right: 0; top: 0; height: 66px; display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 58px 0 62px; font-size: 24px; font-weight: 600; color: #111; background: #fff; }
+  .island { position: absolute; top: 16px; left: 50%; width: 156px; height: 44px; margin-left: -78px; border-radius: 22px; background: #000; }
+  #phone { position: absolute; left: 0; top: 66px; width: 340px; height: 651px; border: 0; transform: scale(1.588); transform-origin: 0 0; background: #f9fafb; }
+  .home { position: absolute; bottom: 10px; left: 50%; width: 190px; height: 7px; margin-left: -95px; border-radius: 4px; background: #111; opacity: .85; }
+
+  /* ───────── cursor / touch ───────── */
+  #cursor { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 50; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  #cursor.on { opacity: 1; }
+  #cursor > * { position: absolute; display: none; transition: transform .12s ease; }
+  #cursor svg { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+  #cursor .arrow { left: -3px; top: -2px; width: 34px; height: 34px; }
+  #cursor .hand  { left: -12px; top: -3px; width: 36px; height: 36px; }
+  #cursor .beam  { left: -9px; top: -16px; width: 18px; height: 32px; }
+  #cursor .touch { left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
+                   background: rgba(24,24,27,.18); box-shadow: 0 0 0 2px rgba(24,24,27,.35); }
+  #cursor[data-kind="arrow"] .arrow, #cursor[data-kind="pointer"] .hand,
+  #cursor[data-kind="text"] .beam, #cursor[data-kind="touch"] .touch { display: block; }
+  #cursor.down > * { transform: scale(.84); }
+  .ripple { position: fixed; z-index: 49; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; pointer-events: none;
+            border: 3px solid rgba(129,140,248,.9); animation: ripple .55s ease-out forwards; }
+  .ripple.dark { border-color: rgba(24,24,27,.45); background: rgba(24,24,27,.08); }
+  @keyframes ripple { from { transform: scale(.25); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+
+  /* ───────── cards ───────── */
+  .card { position: fixed; inset: 0; z-index: 80; background: var(--bg); display: flex; flex-direction: column;
+          align-items: center; justify-content: center; text-align: center; transition: opacity .45s ease; }
+  .card.hidden { opacity: 0; pointer-events: none; }
+  .brand { font-size: 118px; font-weight: 800; letter-spacing: -.045em; line-height: 1; }
+  .brand span { color: var(--accent); letter-spacing: -.01em; padding: 0 .02em; } /* split "AI" so Inter's bare I doesn't read as "l" */
+  .card p { font-size: 40px; color: var(--dim); margin-top: 30px; font-weight: 500; line-height: 1.25; letter-spacing: -.01em; }
+  .card .pill { margin-top: 46px; font-size: 26px; font-weight: 600; color: #d4d4d8; padding: 14px 28px; border-radius: 999px;
+                box-shadow: inset 0 0 0 1.5px #3f3f46; }
+  .card.paused .rise { animation-play-state: paused; }
+  .rise { animation: rise .7s cubic-bezier(.2,.8,.2,1) both; } .d1 { animation-delay: .1s; } .d2 { animation-delay: .22s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+
+  #tag { position: fixed; left: 0; right: 0; top: 1676px; text-align: center; font-size: 22px; color: rgba(244,244,245,.38); letter-spacing: .02em; }
+</style>
+</head>
+<body>
+  <div id="caption" class="out"><div class="step"></div><div class="text"></div></div>
+
+  <div id="band">
+    <div id="camera">
+      <div id="chrome"><div class="lights"><i></i><i></i><i></i></div><div id="url"></div></div>
+      <iframe id="desk" name="desk"></iframe>
+    </div>
+  </div>
+
+  <div id="phonewrap" class="off">
+    <div class="phone"></div>
+    <div class="screen">
+      <div class="status"><span>9:41</span>
+        <svg width="78" height="20" viewBox="0 0 78 20" fill="#111"><rect x="0" y="12" width="4" height="7" rx="1"/><rect x="6" y="9" width="4" height="10" rx="1"/><rect x="12" y="5" width="4" height="14" rx="1"/><rect x="18" y="1" width="4" height="18" rx="1"/><path d="M38 6.5a12 12 0 0 1 15 0l-1.8 2a9.3 9.3 0 0 0-11.4 0zM41 10a7.5 7.5 0 0 1 9 0l-1.9 2a4.7 4.7 0 0 0-5.2 0zM45.5 15.5l2-2.2 2 2.2-2 2z"/><rect x="56" y="3" width="19" height="13" rx="3.5" fill="none" stroke="#111" stroke-width="1.6"/><rect x="58.5" y="5.5" width="13" height="8" rx="1.6"/><rect x="76" y="7" width="2" height="5" rx="1"/></svg>
+      </div>
+      <div class="island"></div>
+      <iframe id="phone" name="phone"></iframe>
+      <div class="home"></div>
+    </div>
+  </div>
+
+  <div id="cursor" data-kind="arrow">
+    <svg class="arrow" viewBox="0 0 28 28"><path d="M5 3.2v19.6l5.1-4.9 3.3 7.6 3.4-1.5-3.3-7.4h7.1z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    <svg class="hand" viewBox="0 0 32 32"><path d="M12.5 4.5c1.2 0 2 .9 2 2v8.2l.9-.2V12c0-1.1.9-2 2-2s2 .9 2 2v2.6l.8-.1c.1-1 .9-1.7 1.9-1.7 1.1 0 2 .9 2 2v1.2c.4-.8 1.1-1.3 2-1.3 1.1 0 1.9.9 1.9 2v5.6c0 4.6-3.3 8.2-8.3 8.2h-2.3c-2.6 0-4.4-1-5.9-3l-4.9-6.6c-.7-.9-.5-2.2.4-2.9.9-.6 2.1-.5 2.8.3l1.7 2V6.5c0-1.1.9-2 2-2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    <svg class="beam" viewBox="0 0 16 28"><path d="M4 2.5h3l1 1 1-1h3M8 3.5v21M4 25.5h3l1-1 1 1h3M5.5 14h5" fill="none" stroke="#111" stroke-width="3.6" stroke-linecap="round"/><path d="M4 2.5h3l1 1 1-1h3M8 3.5v21M4 25.5h3l1-1 1 1h3M5.5 14h5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <div class="touch"></div>
+  </div>
+
+  <div id="tag">MentorAIze · product demo · sample data</div>
+
+  <div id="intro" class="card paused">
+    <div class="brand rise">Mentor<span>AI</span>ze</div>
+    <p class="rise d1">Turn your expertise<br />into an AI mentor.</p>
+  </div>
+  <div id="outro" class="card hidden"></div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const HOST = params.get("host") || location.host;
+  const S = 1.25, CHROME = 40, BW = 1000, BH = 1100;       // desk iframe scale, chrome height, band size
+  const frames = { desk: document.getElementById("desk"), phone: document.getElementById("phone") };
+  const band = document.getElementById("band"), camera = document.getElementById("camera");
+  const cursorEl = document.getElementById("cursor"), caption = document.getElementById("caption");
+  const urlEl = document.getElementById("url");
+  let active = "desk";
+
+  // cursor position lives in the active iframe's CSS px → it tracks camera moves for free
+  const cur = { x: 400, y: 300 };
+  let anim = null;
+  const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const toStage = (x, y) => {
+    const f = frames[active], r = f.getBoundingClientRect(), k = r.width / f.offsetWidth;
+    return [r.left + x * k, r.top + y * k];
+  };
+  function tick(now) {
+    if (anim) {
+      const t = Math.min(1, (now - anim.t0) / anim.dur), e = ease(t), u = 1 - e;
+      cur.x = u * u * anim.fx + 2 * u * e * anim.cx + e * e * anim.tx;
+      cur.y = u * u * anim.fy + 2 * u * e * anim.cy + e * e * anim.ty;
+      if (t >= 1) { const done = anim.res; anim = null; done(); }
+    }
+    const [sx, sy] = toStage(cur.x, cur.y);
+    cursorEl.style.transform = `translate(${sx}px, ${sy}px)`;
+    try {
+      const loc = frames.desk.contentWindow.location, txt = `<b>${HOST}</b>${loc.pathname}`;
+      if (urlEl.innerHTML !== txt) urlEl.innerHTML = txt;
+    } catch (_) {}
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  window.__stageScrolls = 0;
+  addEventListener("scroll", () => { window.__stageScrolls++; if (scrollX || scrollY) scrollTo(0, 0); }, true);
+
+  window.demo = {
+    navigate(which, path) { frames[which].src = path; },
+    setActive(which) { active = which; },
+    showCursor(on) { cursorEl.classList.toggle("on", on); },
+    setCursorKind(kind) { cursorEl.dataset.kind = active === "phone" ? "touch" : kind; },
+    placeCursor(x, y) { cur.x = x; cur.y = y; },
+    moveCursor(x, y, dur) {
+      return new Promise((res) => {
+        const dx = x - cur.x, dy = y - cur.y, dist = Math.hypot(dx, dy) || 1;
+        const bend = (Math.random() < .5 ? -1 : 1) * Math.min(60, dist * (0.06 + Math.random() * 0.08));
+        anim = { t0: performance.now(), dur, res, fx: cur.x, fy: cur.y, tx: x, ty: y,
+                 cx: (cur.x + x) / 2 + (-dy / dist) * bend, cy: (cur.y + y) / 2 + (dx / dist) * bend };
+      });
+    },
+    cursorStagePos() { return toStage(cur.x, cur.y); },
+    cursorAppPos() { return [cur.x, cur.y]; },
+    press(down) {
+      cursorEl.classList.toggle("down", down);
+      if (!down) return;
+      const [sx, sy] = toStage(cur.x, cur.y), r = document.createElement("div");
+      r.className = "ripple" + (active === "phone" ? " dark" : "");
+      r.style.left = sx + "px"; r.style.top = sy + "px";
+      document.body.appendChild(r); setTimeout(() => r.remove(), 650);
+    },
+    // desk camera: bring desk point (x,y) to the band centre at zoom z, never revealing past the window edges
+    camera(x, y, z, dur = 650) {
+      camera.style.transitionDuration = dur + "ms";
+      const px = x * S, py = CHROME + y * S;
+      const fit = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+      const tx = z <= 1 ? 0 : fit(BW / 2 - px * z, BW - BW * z, 0);
+      const ty = z <= 1 ? 0 : fit(BH / 2 - py * z, BH - BH * z, 0);
+      camera.style.transform = `translate(${tx}px, ${ty}px) scale(${Math.max(1, z)})`;
+    },
+    band(on) { band.classList.toggle("off", !on); },
+    phone(on) { document.getElementById("phonewrap").classList.toggle("off", !on); },
+    caption(step, text) {
+      const set = () => {
+        caption.querySelector(".step").innerHTML = `${step} <span>/ 06</span>`;
+        caption.querySelector(".text").textContent = text;
+        caption.classList.remove("out");
+      };
+      if (caption.classList.contains("out")) return set();
+      caption.classList.add("out"); setTimeout(set, 280);
+    },
+    hideCaption() { caption.classList.add("out"); },
+    play(id) { document.getElementById(id).classList.remove("paused"); },
+    show(id, on) { document.getElementById(id).classList.toggle("hidden", !on); },
+    setOutro(html) { document.getElementById("outro").innerHTML = html; },
+  };
+})();
+</script>
+</body>
+</html>
