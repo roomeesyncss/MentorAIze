@@ -40,3 +40,6 @@ next-env.d.ts
 # claude
 .claude/
 .idea/
+
+# demo video renders (scripts/demo-video/record.cjs)
+/demo-video/

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MentorAIze demo stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --W: 1920px; --H: 1080px;
+    --app-w: 1280; --app-h: 760; --s: 1.15;          /* iframe CSS size × scale */
+    --chrome-h: 44px;
+    --brand: #6366f1; --brand-2: #a78bfa;
+    --ink: #e8ebf5; --ink-dim: #8d95ab;
+    --bg: #06070d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* overflow: clip (not hidden) → not a scroll container, so scrollIntoView() inside the iframe can't shift the stage */
+  html, body { width: var(--W); height: var(--H); overflow: clip; background: var(--bg); }
+  body {
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(900px 600px at 12% 8%, rgba(99,102,241,.38), transparent 60%),
+      radial-gradient(800px 600px at 92% 95%, rgba(167,139,250,.30), transparent 60%),
+      radial-gradient(700px 500px at 70% 0%, rgba(56,189,248,.12), transparent 60%),
+      var(--bg);
+  }
+
+  /* ───────── camera + browser window ───────── */
+  #camera { position: absolute; inset: 0; overflow: clip; transform-origin: 0 0; will-change: transform;
+            transition: transform 1100ms cubic-bezier(.65,0,.35,1); }
+  #window {
+    position: absolute; top: 34px; left: calc((var(--W) - var(--app-w) * var(--s) * 1px) / 2);
+    width: calc(var(--app-w) * var(--s) * 1px);
+    border-radius: 14px; overflow: clip; background: #0f121a;
+    box-shadow: 0 0 0 1px rgba(255,255,255,.09), 0 30px 80px rgba(0,0,0,.55), 0 8px 24px rgba(0,0,0,.35);
+  }
+  #chrome { height: var(--chrome-h); display: flex; align-items: center; gap: 14px; padding: 0 16px;
+            background: linear-gradient(#1b1f2c, #171a26); border-bottom: 1px solid rgba(255,255,255,.06); }
+  .lights { display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  #tabs { display: flex; gap: 6px; margin-left: 8px; }
+  .tab { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 8px;
+         font-size: 13px; color: var(--ink-dim); max-width: 230px; white-space: nowrap;
+         transition: background .25s, color .25s, opacity .35s, transform .35s; }
+  .tab.active { background: #0f121a; color: var(--ink); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+  .tab.enter { opacity: 0; transform: translateY(6px); }
+  .tab .fav { width: 16px; height: 16px; border-radius: 4px; flex: none;
+              background: linear-gradient(135deg, var(--brand), var(--brand-2)); display: grid; place-items: center;
+              font-size: 10px; font-weight: 800; color: white; }
+  #url { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; height: 30px;
+         margin: 0 120px 0 40px; border-radius: 8px; background: rgba(0,0,0,.28); font-size: 13.5px; color: var(--ink-dim);
+         box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+  #url b { color: var(--ink); font-weight: 500; }
+  #viewport { position: relative; width: calc(var(--app-w) * var(--s) * 1px); height: calc(var(--app-h) * var(--s) * 1px); overflow: clip; }
+  #app { position: absolute; top: 0; left: 0; border: 0; width: calc(var(--app-w) * 1px); height: calc(var(--app-h) * 1px);
+         transform: scale(var(--s)); transform-origin: 0 0; background: #0f121a; }
+
+  /* ───────── caption band ───────── */
+  #caption { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%);
+             display: flex; align-items: center; gap: 16px; padding: 14px 28px 14px 14px; border-radius: 999px;
+             background: rgba(12,14,24,.78); backdrop-filter: blur(14px);
+             box-shadow: 0 0 0 1px rgba(255,255,255,.10), 0 12px 40px rgba(0,0,0,.45);
+             transition: opacity .45s ease, transform .45s ease; white-space: nowrap; }
+  #caption.hidden { opacity: 0; transform: translate(-50%, 14px); }
+  #caption .step { font-size: 17px; font-weight: 700; letter-spacing: .02em; color: white; padding: 8px 14px; border-radius: 999px;
+                   background: linear-gradient(135deg, var(--brand), #8b5cf6); }
+  #caption .text { font-size: 31px; font-weight: 600; letter-spacing: -.01em; }
+  #caption .text, #caption .step { transition: opacity .25s ease; }
+  #caption.swap .text, #caption.swap .step { opacity: 0; }
+
+  #tag { position: absolute; right: 26px; bottom: 22px; font-size: 14px; color: rgba(232,235,245,.45); letter-spacing: .02em; }
+
+  /* ───────── cursor ───────── */
+  #cursor { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 50; pointer-events: none;
+            opacity: 0; transition: opacity .3s; }
+  #cursor.on { opacity: 1; }
+  #cursor svg { position: absolute; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); transition: transform .12s ease; }
+  #cursor .arrow { left: -3px; top: -2px; width: 30px; height: 30px; }
+  #cursor .hand  { left: -11px; top: -3px; width: 32px; height: 32px; display: none; }
+  #cursor .beam  { left: -8px; top: -14px; width: 16px; height: 28px; display: none; }
+  #cursor[data-kind="pointer"] .arrow, #cursor[data-kind="text"] .arrow { display: none; }
+  #cursor[data-kind="pointer"] .hand { display: block; }
+  #cursor[data-kind="text"] .beam { display: block; }
+  #cursor.down svg { transform: scale(.86); }
+  .ripple { position: absolute; z-index: 49; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: none;
+            border: 3px solid rgba(129,140,248,.9); background: rgba(129,140,248,.18); animation: ripple .6s ease-out forwards; }
+  @keyframes ripple { from { transform: scale(.25); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+
+  /* ───────── full-screen cards ───────── */
+  .card { position: absolute; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: center;
+          text-align: center; transition: opacity .7s ease;
+          background:
+            radial-gradient(900px 600px at 50% 35%, rgba(99,102,241,.35), transparent 65%),
+            radial-gradient(700px 500px at 80% 90%, rgba(167,139,250,.22), transparent 60%),
+            var(--bg); }
+  .card.hidden { opacity: 0; pointer-events: none; }
+  .card .chip { font-size: 20px; font-weight: 600; color: #c7d2fe; padding: 10px 22px; border-radius: 999px;
+                background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); margin-bottom: 34px; }
+  .card h1 { font-size: 150px; font-weight: 800; letter-spacing: -.045em; line-height: 1; color: #f4f6ff; }
+  /* Inter's capital I is a bare stroke → "AI" reads as "Al". Colour-split the brand so "AI" is its own unit. */
+  .card h1 .ai { letter-spacing: -.01em; padding: 0 .02em;
+                 background: linear-gradient(120deg, #818cf8, #c084fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .card p { font-size: 40px; color: #cfd5e6; margin-top: 30px; font-weight: 500; letter-spacing: -.01em; }
+  .card small { font-size: 24px; color: var(--ink-dim); margin-top: 26px; }
+  .card .cta { margin-top: 48px; font-size: 26px; font-weight: 600; color: white; padding: 18px 34px; border-radius: 14px;
+               background: linear-gradient(135deg, var(--brand), #8b5cf6); box-shadow: 0 14px 40px rgba(99,102,241,.45); }
+  .card .rise { animation: rise .9s cubic-bezier(.2,.8,.2,1) both; }
+  .card.paused .rise { animation-play-state: paused; }
+  .card .rise.d1 { animation-delay: .12s; } .card .rise.d2 { animation-delay: .28s; } .card .rise.d3 { animation-delay: .44s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(26px); } to { opacity: 1; transform: none; } }
+  #interstitial { z-index: 70; background: rgba(6,7,13,.82); backdrop-filter: blur(10px); }
+  #interstitial p { font-size: 64px; font-weight: 700; color: white; margin: 0; letter-spacing: -.02em; }
+</style>
+</head>
+<body>
+  <div id="camera">
+    <div id="window">
+      <div id="chrome">
+        <div class="lights"><i></i><i></i><i></i></div>
+        <div id="tabs"></div>
+        <div id="url">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#8d95ab" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span id="url-text"></span>
+        </div>
+      </div>
+      <div id="viewport"><iframe id="app" name="app"></iframe></div>
+    </div>
+  </div>
+
+  <div id="caption" class="hidden"><span class="step"></span><span class="text"></span></div>
+  <div id="tag">Product demo · sample data</div>
+
+  <div id="cursor" data-kind="arrow">
+    <svg class="arrow" viewBox="0 0 28 28"><path d="M5 3.2v19.6l5.1-4.9 3.3 7.6 3.4-1.5-3.3-7.4h7.1z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    <svg class="hand" viewBox="0 0 32 32"><path d="M12.5 4.5c1.2 0 2 .9 2 2v8.2l.9-.2V12c0-1.1.9-2 2-2s2 .9 2 2v2.6l.8-.1c.1-1 .9-1.7 1.9-1.7 1.1 0 2 .9 2 2v1.2c.4-.8 1.1-1.3 2-1.3 1.1 0 1.9.9 1.9 2v5.6c0 4.6-3.3 8.2-8.3 8.2h-2.3c-2.6 0-4.4-1-5.9-3l-4.9-6.6c-.7-.9-.5-2.2.4-2.9.9-.6 2.1-.5 2.8.3l1.7 2V6.5c0-1.1.9-2 2-2z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    <svg class="beam" viewBox="0 0 16 28"><path d="M4 2.5h3l1 1 1-1h3M8 3.5v21M4 25.5h3l1-1 1 1h3M5.5 14h5" fill="none" stroke="#111" stroke-width="3.6" stroke-linecap="round"/><path d="M4 2.5h3l1 1 1-1h3M8 3.5v21M4 25.5h3l1-1 1 1h3M5.5 14h5" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </div>
+
+  <div id="intro" class="card paused">
+    <div class="chip rise">Sneak peek · launching soon</div>
+    <h1 class="rise d1">Mentor<span class="ai">AI</span>ze</h1>
+    <p class="rise d2">Turn your expertise into an AI mentor — in minutes.</p>
+  </div>
+  <div id="interstitial" class="card hidden"><p>One week later…</p></div>
+  <div id="outro" class="card hidden"></div>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const APP_W = 1280, S = 1.15, W = 1920, H = 1080;
+  const FOCUS_Y = 484, FLOOR = 940;  // focus point + lowest the window bottom may rise to: both clear the caption band
+  const DISPLAY_HOST = params.get("host") || location.host;
+  const iframe = document.getElementById("app");
+  const camera = document.getElementById("camera");
+  const win = document.getElementById("window");
+  const cursorEl = document.getElementById("cursor");
+  const urlText = document.getElementById("url-text");
+  const tabsEl = document.getElementById("tabs");
+  const caption = document.getElementById("caption");
+
+  // ── cursor: position lives in *app* (iframe CSS px) space, so it tracks camera zoom for free ──
+  const cur = { x: 640, y: 420 };
+  let anim = null;
+  const ease = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  function appToStage(x, y) {
+    const r = iframe.getBoundingClientRect(), k = r.width / APP_W;
+    return [r.left + x * k, r.top + y * k];
+  }
+  function stageToApp(sx, sy) {
+    const r = iframe.getBoundingClientRect(), k = r.width / APP_W;
+    return [(sx - r.left) / k, (sy - r.top) / k];
+  }
+  function tick(now) {
+    if (anim) {
+      const t = Math.min(1, (now - anim.t0) / anim.dur), e = ease(t), u = 1 - e;
+      // quadratic bezier with a perpendicular control point → natural arc instead of a robotic line
+      cur.x = u * u * anim.fx + 2 * u * e * anim.cx + e * e * anim.tx;
+      cur.y = u * u * anim.fy + 2 * u * e * anim.cy + e * e * anim.ty;
+      if (t >= 1) { const done = anim.res; anim = null; done(); }
+    }
+    const [sx, sy] = appToStage(cur.x, cur.y);
+    cursorEl.style.transform = `translate(${sx}px, ${sy}px)`;
+
+    // keep the fake browser chrome in sync with the iframe
+    try {
+      const loc = iframe.contentWindow.location;
+      const path = loc.pathname + loc.search;
+      const txt = `<b>${DISPLAY_HOST}</b>${path === "/" ? "" : path}`;
+      if (urlText.innerHTML !== txt) urlText.innerHTML = txt;
+    } catch (_) {}
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+  // belt & braces: undo any scroll that still leaks out of the iframe
+  addEventListener("scroll", () => { if (scrollX || scrollY) scrollTo(0, 0); }, true);
+
+  window.demo = {
+    navigate(path) { iframe.src = path; },
+    showCursor(on) { cursorEl.classList.toggle("on", on); },
+    setCursorKind(kind) { cursorEl.dataset.kind = kind; },
+    placeCursor(x, y) { cur.x = x; cur.y = y; },
+    moveCursor(x, y, dur) {
+      return new Promise((res) => {
+        const dx = x - cur.x, dy = y - cur.y, dist = Math.hypot(dx, dy) || 1;
+        const bend = (Math.random() < .5 ? -1 : 1) * Math.min(80, dist * (0.08 + Math.random() * 0.08));
+        anim = { t0: performance.now(), dur, res, fx: cur.x, fy: cur.y, tx: x, ty: y,
+                 cx: (cur.x + x) / 2 + (-dy / dist) * bend, cy: (cur.y + y) / 2 + (dx / dist) * bend };
+      });
+    },
+    moveCursorToStage(sx, sy, dur) { const [x, y] = stageToApp(sx, sy); return this.moveCursor(x, y, dur); },
+    cursorStagePos() { return appToStage(cur.x, cur.y); },
+    cursorAppPos() { return [cur.x, cur.y]; },
+    press(down) {
+      cursorEl.classList.toggle("down", down);
+      if (down) {
+        const [sx, sy] = appToStage(cur.x, cur.y), r = document.createElement("div");
+        r.className = "ripple"; r.style.left = sx + "px"; r.style.top = sy + "px";
+        document.body.appendChild(r); setTimeout(() => r.remove(), 700);
+      }
+    },
+
+    // camera: bring app point (x,y) to the focus point at zoom z, without revealing beyond the window edges
+    zoom(x, y, z, dur = 1100) {
+      camera.style.transitionDuration = dur + "ms";
+      if (z <= 1) { camera.style.transform = "translate(0px, 0px) scale(1)"; return; }
+      const L = win.offsetLeft, T = win.offsetTop, R = L + win.offsetWidth, B = T + win.offsetHeight;
+      const px = L + x * S, py = T + 44 + y * S;
+      const fit = (v, lo, hi) => (lo <= hi ? Math.min(hi, Math.max(lo, v)) : (lo + hi) / 2);
+      const tx = fit(W / 2 - px * z, W - R * z, -L * z);
+      const ty = fit(FOCUS_Y - py * z, FLOOR - B * z, -T * z);
+      camera.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    },
+
+    caption(step, text) {
+      const set = () => { caption.querySelector(".step").textContent = step; caption.querySelector(".text").textContent = text; };
+      if (caption.classList.contains("hidden")) { set(); caption.classList.remove("hidden"); return; }
+      caption.classList.add("swap");
+      setTimeout(() => { set(); caption.classList.remove("swap"); }, 260);
+    },
+    hideCaption() { caption.classList.add("hidden"); },
+
+    setTabs(tabs) {
+      const prev = new Set([...tabsEl.children].map((n) => n.dataset.id));
+      tabsEl.innerHTML = "";
+      for (const t of tabs) {
+        const el = document.createElement("div");
+        el.className = "tab" + (t.active ? " active" : "") + (prev.size && !prev.has(t.id) ? " enter" : "");
+        el.dataset.id = t.id;
+        el.innerHTML = `<span class="fav">${t.fav || "M"}</span><span>${t.title}</span>`;
+        tabsEl.appendChild(el);
+        if (el.classList.contains("enter")) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove("enter")));
+      }
+    },
+    tabCenter(id) {
+      const r = tabsEl.querySelector(`[data-id="${id}"]`).getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    },
+
+    play(id) { document.getElementById(id).classList.remove("paused"); },
+    show(id, on) { document.getElementById(id).classList.toggle("hidden", !on); },
+    setOutro(html) { document.getElementById("outro").innerHTML = html; },
+  };
+})();
+</script>
+</body>
+</html>
