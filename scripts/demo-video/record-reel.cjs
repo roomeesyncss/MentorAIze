@@ -12,7 +12,8 @@
  *   npx next start -p 3000 &
  *   node scripts/demo-video/record-reel.cjs        # → demo-video/mentoraize-reel.mp4
  *
- * Env: APP_URL, API_URL, DISPLAY_HOST, OUT, FPS (default 60), CLICK_SOUND (opt-in; reel is silent without it)
+ * Env: APP_URL, API_URL, DISPLAY_HOST, OUT, FPS (default 60),
+ *      CLICK_SOUND (opt-in; reel is silent without it — plays on button taps only), CLICK_VOLUME (default 0.8)
  */
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -26,6 +27,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const OUT = path.resolve(process.env.OUT || path.join(ROOT, "demo-video/mentoraize-reel.mp4"));
 const FPS = Number(process.env.FPS || 60);
 const CLICK_SOUND = process.env.CLICK_SOUND || "";
+const CLICK_VOLUME = Number(process.env.CLICK_VOLUME || 0.8);
 const FRAMES = fs.mkdtempSync(path.join(os.tmpdir(), "mentoraize-reel-"));
 const SHARE_PATH = "/chat/nova-7f3a9c";
 const MAIN_X = 528; // centre of the desk's main column (sidebar 256px, content 280..776 at 800px width)
@@ -269,7 +271,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
     const times = clicks.map((c) => (frames.find((f) => f.t >= c) || { t: c }).t - origin).filter((t) => t >= 0);
     const n = times.length, track = path.join(FRAMES, "clicks.wav");
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", CLICK_SOUND, "-filter_complex",
-      `[0:a]silenceremove=start_periods=1:start_threshold=-45dB,volume=0.8,aformat=sample_rates=48000:channel_layouts=stereo,` +
+      `[0:a]silenceremove=start_periods=1:start_threshold=-45dB,volume=${CLICK_VOLUME},aformat=sample_rates=48000:channel_layouts=stereo,` +
       `asplit=${n}${times.map((_, i) => `[c${i}]`).join("")};` +
       times.map((t, i) => `[c${i}]adelay=delays=${Math.round(t * 1000)}:all=1[d${i}]`).join(";") + ";" +
       `${times.map((_, i) => `[d${i}]`).join("")}amix=inputs=${n}:duration=longest:normalize=0,apad=whole_dur=${videoDur}[a]`,
